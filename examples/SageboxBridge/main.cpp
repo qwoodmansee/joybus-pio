@@ -94,6 +94,22 @@ static constexpr uint PIN_OUT_N64 = 5;
 /** Bypass sense, GameCube side only. LOW = bypassed = do not drive GP1 or GP2. */
 static constexpr uint PIN_BYPASS = 6;
 
+/**
+ * Fail-safe bypass relays, one per console pair, driven through a ULN2003A.
+ *
+ * Each relay's normally-closed contact joins that pair's controller DATA
+ * straight to its console DATA. De-energised means BYPASS: the controller
+ * talks to the console as if the box were not there. The Pico energises both
+ * only once it is ready to relay, so a Pico that is unpowered, flashing, stuck
+ * in BOOTSEL or crashed before this point leaves both consoles playable. The
+ * RP2350 resets every GPIO with its pull-down on, which holds the ULN2003A
+ * inputs low and the relays released until this firmware says otherwise.
+ *
+ * Harmless when no relays are fitted: the pins drive nothing.
+ */
+static constexpr uint PIN_RELAY_GC = 14;   // physical pin 19 -> ULN2003A input 1
+static constexpr uint PIN_RELAY_N64 = 15;  // physical pin 20 -> ULN2003A input 2
+
 // Only the console pulls the console-side lines up. The Pico contributes no
 // pull of its own on GP2 or GP5, and the 100 Ω in series is what keeps a
 // moment of contention from being a short.
@@ -1294,6 +1310,20 @@ int main() {
     setup_joybus_ports();
 
     g_bypassed = !gpio_get(PIN_BYPASS);
+
+    // Open the fail-safe relays last, immediately before the Pico starts
+    // answering consoles and polling front ports. Until this line each relay's
+    // resting contact is the bypass, so a controller works through a box whose
+    // Pico never got this far.
+    static constexpr uint RELAY_PINS[] = {PIN_RELAY_GC, PIN_RELAY_N64};
+    for (uint pin : RELAY_PINS) {
+        gpio_init(pin);
+        gpio_set_dir(pin, GPIO_OUT);
+        gpio_put(pin, 1);
+    }
+    // A TQ2 relay needs up to 4 ms to operate. Let the contacts part before
+    // either side of the Pico drives a line they were joining.
+    sleep_ms(10);
 
     // Console answering starts only now that USB is up and can report whatever
     // happens next. Core 1 can find no state machines, or no console, and core 0
