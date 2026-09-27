@@ -542,7 +542,9 @@ static void test_the_new_command_ids_are_recognised_by_the_reader(void) {
     CHECK(sagebox_command_is_known(SAGEBOX_CMD_SET_ROUTING), "SET_ROUTING unknown");
     CHECK(sagebox_command_is_known(SAGEBOX_CMD_GET_ROUTING), "GET_ROUTING unknown");
     CHECK(sagebox_command_is_known(SAGEBOX_CMD_GET_PORTS), "GET_PORTS unknown");
-    CHECK(!sagebox_command_is_known(0x06), "0x06 is known");
+    CHECK(sagebox_command_is_known(SAGEBOX_CMD_GET_DEBUG), "GET_DEBUG unknown");
+    CHECK(SAGEBOX_CMD_GET_DEBUG == 0x06, "GET_DEBUG id drifted");
+    CHECK(!sagebox_command_is_known(0x07), "0x07 is known");
 
     CHECK(SAGEBOX_CMD_SET_ROUTING == 0x03, "SET_ROUTING id drifted");
     CHECK(SAGEBOX_CMD_GET_ROUTING == 0x04, "GET_ROUTING id drifted");

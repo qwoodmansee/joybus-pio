@@ -29,7 +29,7 @@ uint joybus_port_init(joybus_port_t *port, uint pin, PIO pio, int sm, int offset
 }
 
 void joybus_port_terminate(joybus_port_t *port) {
-    pio_sm_set_enabled(port->pio, port->sm, false);
+    hw_clear_bits(&port->pio->ctrl, 1u << port->sm);
     pio_sm_unclaim(port->pio, port->sm);
     pio_remove_program(port->pio, &joybus_program, port->offset);
 }

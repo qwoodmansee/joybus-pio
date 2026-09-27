@@ -37,6 +37,7 @@ int sagebox_command_is_known(uint8_t cmd) {
         case SAGEBOX_CMD_SET_ROUTING:
         case SAGEBOX_CMD_GET_ROUTING:
         case SAGEBOX_CMD_GET_PORTS:
+        case SAGEBOX_CMD_GET_DEBUG:
             return 1;
         default:
             return 0;

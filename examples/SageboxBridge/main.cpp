@@ -353,7 +353,8 @@ static bool ring_pop(PollRecord *out) {
 /** Largest frame on the wire: header plus a GameCube payload. */
 static constexpr size_t MAX_FRAME_BYTES = SAGEBOX_FRAME_HEADER_BYTES + 8;
 /** GET_ROUTING is the widest reply: cmd, status, bypassed, then the matrix. */
-static constexpr size_t MAX_CONTROL_BODY_BYTES = 3 + SAGEBOX_ROUTING_PAYLOAD_BYTES;
+static constexpr size_t MAX_CONTROL_BODY_BYTES = 32;
+static_assert(MAX_CONTROL_BODY_BYTES >= 3 + SAGEBOX_ROUTING_PAYLOAD_BYTES, "routing reply must fit");
 /** Batch several frames per USB write; at 2 kHz combined this is ~30 ms worth. */
 static constexpr size_t TX_BUFFER_BYTES = 1024;
 
@@ -402,6 +403,63 @@ static void send_control_reply(const uint8_t *body, size_t len) {
     const size_t n = sagebox_frame_encode(frame, sizeof(frame), 0, time_us_32(),
                                           SAGEBOX_PORT_CONTROL, body, len);
     if (n > 0) write_usb(frame, n);
+}
+
+/**
+ * Bumped once per core 1 loop. Every wait core 1 makes is bounded to well under
+ * a millisecond except the TX FIFO put inside a reply, and on the bench
+ * (2026-09-27) throwing the bypass lever back and forth left core 1 silent for
+ * BOTH consoles until the Pico was replugged. Core 0 watches this and restarts
+ * core 1 rather than leave a race without controllers.
+ */
+static volatile uint32_t g_console_core_heartbeat = 0;
+/** Core 1 restarts since boot. Nonzero means the hang above happened. */
+static volatile uint32_t g_console_core_restarts = 0;
+/** Far past core 1's longest legitimate pass (a 10-byte reply, ~0.4 ms). */
+/**
+ * Bench diagnostics, read with SAGEBOX_CMD_GET_DEBUG. u16 counters that wrap;
+ * a reader compares two snapshots. Core 1 writes the console ones, core 0 the
+ * front-port ones, so each has exactly one writer.
+ */
+enum DebugCounter : uint8_t {
+    DBG_CORE1_RESTARTS,
+    DBG_CORE1_HEARTBEAT,
+    DBG_GC_CMD_RX,
+    DBG_GC_REPLY,
+    DBG_N64_CMD_RX,
+    DBG_N64_REPLY,
+    DBG_SEND_ABORT,
+    DBG_SILENT_NO_ROUTE,
+    DBG_GC_POLL_OK,
+    DBG_N64_POLL_OK,
+    DBG_COUNT,
+};
+static volatile uint16_t g_debug[DBG_COUNT];
+
+/** Four bytes on the GameCube console port. Defined beside g_out_gc. */
+static void fill_gc_port_debug(uint8_t *out);
+
+static void send_debug_reply(uint8_t cmd) {
+    uint8_t body[2 + 2 * DBG_COUNT + 1 + 4];
+    body[0] = cmd;
+    body[1] = SAGEBOX_CMD_OK;
+    for (uint i = 0; i < DBG_COUNT; i++) {
+        uint16_t v = g_debug[i];
+        if (i == DBG_CORE1_RESTARTS) v = static_cast<uint16_t>(g_console_core_restarts);
+        if (i == DBG_CORE1_HEARTBEAT) v = static_cast<uint16_t>(g_console_core_heartbeat);
+        body[2 + 2 * i] = v & 0xFF;
+        body[3 + 2 * i] = v >> 8;
+    }
+    // Raw line levels, bit n = GPn for GP1, GP2, GP4, GP5, GP6.
+    uint8_t pins = 0;
+    static constexpr uint DEBUG_PINS[] = {1, 2, 4, 5, 6};
+    for (uint pin : DEBUG_PINS) {
+        if (gpio_get(pin)) pins |= 1u << pin;
+    }
+    body[2 + 2 * DBG_COUNT] = pins;
+    fill_gc_port_debug(&body[3 + 2 * DBG_COUNT]);
+    static_assert(sizeof(body) <= MAX_CONTROL_BODY_BYTES, "debug reply too big");
+    send_control_reply(body, sizeof(body));
 }
 
 static void send_status_reply(uint8_t cmd, uint8_t status) {
@@ -503,6 +561,9 @@ static void handle_command(const sagebox_command_t &command) {
             send_status_reply(SAGEBOX_CMD_SET_PROFILE, SAGEBOX_CMD_OK);
             return;
         }
+        case SAGEBOX_CMD_GET_DEBUG:
+            send_debug_reply(SAGEBOX_CMD_GET_DEBUG);
+            return;
         case SAGEBOX_CMD_GET_STATUS:
             send_status_reply(SAGEBOX_CMD_GET_STATUS, SAGEBOX_CMD_OK);
             return;
@@ -540,17 +601,6 @@ static void poll_front_ports_and_compose(bool bypassed);
 static void park_gamecube_front_port(bool bypassed);
 static void console_core_main();
 
-/**
- * Bumped once per core 1 loop. Every wait core 1 makes is bounded to well under
- * a millisecond except the TX FIFO put inside a reply, and on the bench
- * (2026-09-27) throwing the bypass lever back and forth left core 1 silent for
- * BOTH consoles until the Pico was replugged. Core 0 watches this and restarts
- * core 1 rather than leave a race without controllers.
- */
-static volatile uint32_t g_console_core_heartbeat = 0;
-/** Core 1 restarts since boot. Nonzero means the hang above happened. */
-static volatile uint32_t g_console_core_restarts = 0;
-/** Far past core 1's longest legitimate pass (a 10-byte reply, ~0.4 ms). */
 static constexpr int64_t CONSOLE_CORE_STALL_US = 50'000;
 
 static void check_console_core() {
@@ -592,7 +642,22 @@ static void core0_loop() {
             }
         }
 
-        const bool now_bypassed = !gpio_get(PIN_BYPASS);
+        // Debounced: the lever must read the same way for BYPASS_DEBOUNCE_US
+        // before it counts. A loose sense wire (bench, 2026-09-27: an unseated
+        // Wago) otherwise flaps the box in and out of bypass many times a
+        // second, and every "out" has the Pico answering the console on top of
+        // the real controller.
+        static constexpr int64_t BYPASS_DEBOUNCE_US = 20'000;
+        static bool raw_last = bypassed;
+        static absolute_time_t raw_since = get_absolute_time();
+        const bool raw = !gpio_get(PIN_BYPASS);
+        if (raw != raw_last) {
+            raw_last = raw;
+            raw_since = get_absolute_time();
+        }
+        const bool now_bypassed =
+            absolute_time_diff_us(raw_since, get_absolute_time()) >= BYPASS_DEBOUNCE_US ? raw
+                                                                                          : bypassed;
         if (now_bypassed != bypassed) {
             park_gamecube_front_port(now_bypassed);
             bypassed = now_bypassed;
@@ -700,6 +765,15 @@ struct DevicePort {
 };
 
 static DevicePort g_out_gc;
+
+static void fill_gc_port_debug(uint8_t *out) {
+    const DevicePort &d = g_out_gc;
+    out[0] = static_cast<uint8_t>(gpio_get_function(d.port.pin));
+    out[1] = static_cast<uint8_t>(pio_sm_get_pc(d.port.pio, d.port.sm) - d.port.offset);
+    out[2] = static_cast<uint8_t>(pio_sm_get_rx_fifo_level(d.port.pio, d.port.sm));
+    out[3] = (d.ready ? 1 : 0) | (d.parked ? 2 : 0) | (d.link_up ? 4 : 0) |
+             ((d.port.pio->ctrl >> d.port.sm) & 1u ? 8 : 0) | (static_cast<uint8_t>(d.port.sm) << 4);
+}
 static DevicePort g_out_n64;
 
 static bool wait_line_idle(uint pin) {
@@ -724,6 +798,7 @@ static void device_send(DevicePort &device, const void *bytes, size_t len) {
 
     busy_wait_us(DEVICE_REPLY_DELAY_US);
     if (!wait_line_idle(device.port.pin)) {
+        g_debug[DBG_SEND_ABORT]++;
         joybus_port_reset(&device.port);
         return;
     }
@@ -740,6 +815,7 @@ static void device_send(DevicePort &device, const void *bytes, size_t len) {
     for (size_t i = 0; i < len; i++) {
         joybus_send_byte(&device.port, scratch[i], i == len - 1);
     }
+    g_debug[device.kind == SAGEBOX_KIND_GAMECUBE ? DBG_GC_REPLY : DBG_N64_REPLY]++;
 }
 
 /** True if this console has said anything we have not read yet. */
@@ -804,6 +880,7 @@ static void service_gc_device(DevicePort &device) {
     if (!device.link_up || !device_has_pending(device)) return;
 
     const uint8_t command = joybus_receive_byte(&device.port);
+    g_debug[DBG_GC_CMD_RX]++;
     switch (static_cast<GamecubeCommand>(command)) {
         case GamecubeCommand::PROBE:
         case GamecubeCommand::RESET:
@@ -830,6 +907,7 @@ static void service_gc_device(DevicePort &device) {
             // round.
             uint8_t report[SAGEBOX_MAX_REPORT_BYTES];
             if (latch_output_report(0, report) != SAGEBOX_GC_REPORT_BYTES) {
+                g_debug[DBG_SILENT_NO_ROUTE]++;
                 // Silence is the answer. An output with no route must look like
                 // an empty port, not like a controller holding neutral — the
                 // difference is whether the game shows "controller unplugged".
@@ -852,6 +930,7 @@ static void service_n64_device(DevicePort &device) {
     if (!device.link_up || !device_has_pending(device)) return;
 
     const uint8_t command = joybus_receive_byte(&device.port);
+    g_debug[DBG_N64_CMD_RX]++;
     switch (static_cast<N64Command>(command)) {
         case N64Command::PROBE:
         case N64Command::RESET:
@@ -860,6 +939,7 @@ static void service_n64_device(DevicePort &device) {
         case N64Command::POLL: {
             uint8_t report[SAGEBOX_MAX_REPORT_BYTES];
             if (latch_output_report(1, report) != SAGEBOX_N64_REPORT_BYTES) {
+                g_debug[DBG_SILENT_NO_ROUTE]++;
                 joybus_port_reset(&device.port);
                 return;
             }
@@ -1248,7 +1328,7 @@ static void poll_front_ports_and_compose(bool bypassed) {
             gc_report_t report;
             const bool present = g_gc_in->Poll(&report, false);
             record_input(PORT_GC, present, &report, sizeof(report));
-            if (present) publish(PORT_GC, &report, sizeof(report));
+            if (present) { g_debug[DBG_GC_POLL_OK]++; publish(PORT_GC, &report, sizeof(report)); }
         }
     }
     g_gc_present = g_inputs[PORT_GC].present != 0;
@@ -1260,7 +1340,7 @@ static void poll_front_ports_and_compose(bool bypassed) {
             n64_report_t report;
             const bool present = g_n64_in->Poll(&report, false);
             record_input(PORT_N64, present, &report, sizeof(report));
-            if (present) publish(PORT_N64, &report, sizeof(report));
+            if (present) { g_debug[DBG_N64_POLL_OK]++; publish(PORT_N64, &report, sizeof(report)); }
         }
     }
     g_n64_present = g_inputs[PORT_N64].present != 0;

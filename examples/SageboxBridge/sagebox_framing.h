@@ -67,7 +67,7 @@ extern "C" {
  */
 #define SAGEBOX_FW_MAJOR 0u
 #define SAGEBOX_FW_MINOR 3u
-#define SAGEBOX_FW_PATCH 2u
+#define SAGEBOX_FW_PATCH 3u
 
 /** First firmware whose console-link flags mean anything. */
 #define SAGEBOX_FW_CONSOLE_LINK_MINOR 3u
@@ -87,6 +87,11 @@ enum {
     SAGEBOX_CMD_GET_ROUTING = 0x04,
     /** payload: empty. Reply carries the fixed port kinds. */
     SAGEBOX_CMD_GET_PORTS = 0x05,
+    /**
+     * payload: empty. Bench diagnostics: ten little-endian u16 counters then a
+     * pin/state byte. See send_debug_reply in main.cpp. Not a stable contract.
+     */
+    SAGEBOX_CMD_GET_DEBUG = 0x06,
 };
 
 /**

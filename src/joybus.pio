@@ -64,6 +64,27 @@ static inline pio_sm_config joybus_program_get_config(PIO pio, uint sm, uint off
     return c;
 }
 
+// Restart one state machine at `initial_pc` WITHOUT touching any other.
+//
+// pio_sm_init and pio_sm_set_enabled flip the enable bit with a plain
+// read-modify-write of the shared CTRL register. When two cores restart their
+// own state machines at the same moment, one writes back a stale CTRL and
+// silently disables the other's machine (bench, 2026-09-27: the GameCube console
+// port went dead with en=0 after a bypass-lever flip). Every enable change here
+// goes through the atomic set/clear aliases, which only ever touch this SM's bit.
+static inline void joybus_sm_restart_at(PIO pio, uint sm, uint initial_pc, pio_sm_config *c) {
+    hw_clear_bits(&pio->ctrl, 1u << sm);
+    pio_sm_set_config(pio, sm, c);
+    pio_sm_clear_fifos(pio, sm);
+    pio->fdebug = ((1u << PIO_FDEBUG_TXOVER_LSB) | (1u << PIO_FDEBUG_RXUNDER_LSB) |
+                   (1u << PIO_FDEBUG_TXSTALL_LSB) | (1u << PIO_FDEBUG_RXSTALL_LSB))
+                  << sm;
+    pio_sm_restart(pio, sm);
+    pio_sm_clkdiv_restart(pio, sm);
+    pio_sm_exec(pio, sm, pio_encode_jmp(initial_pc));
+    hw_set_bits(&pio->ctrl, 1u << sm);
+}
+
 static inline void joybus_program_send_init(
     PIO pio,
     uint sm,
@@ -71,8 +92,7 @@ static inline void joybus_program_send_init(
     uint pin,
     pio_sm_config *c
 ) {
-    pio_sm_init(pio, sm, offset + joybus_offset_write, c);
-    pio_sm_set_enabled(pio, sm, true);
+    joybus_sm_restart_at(pio, sm, offset + joybus_offset_write, c);
 }
 
 static inline void joybus_program_receive_init(
@@ -82,7 +102,6 @@ static inline void joybus_program_receive_init(
     uint pin,
     pio_sm_config *c
 ) {
-    pio_sm_init(pio, sm, offset + joybus_offset_read, c);
-    pio_sm_set_enabled(pio, sm, true);
+    joybus_sm_restart_at(pio, sm, offset + joybus_offset_read, c);
 }
 %}
