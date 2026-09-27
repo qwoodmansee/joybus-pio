@@ -67,7 +67,7 @@ extern "C" {
  */
 #define SAGEBOX_FW_MAJOR 0u
 #define SAGEBOX_FW_MINOR 3u
-#define SAGEBOX_FW_PATCH 1u
+#define SAGEBOX_FW_PATCH 2u
 
 /** First firmware whose console-link flags mean anything. */
 #define SAGEBOX_FW_CONSOLE_LINK_MINOR 3u

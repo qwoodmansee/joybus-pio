@@ -538,6 +538,38 @@ static void handle_command(const sagebox_command_t &command) {
  */
 static void poll_front_ports_and_compose(bool bypassed);
 static void park_gamecube_front_port(bool bypassed);
+static void console_core_main();
+
+/**
+ * Bumped once per core 1 loop. Every wait core 1 makes is bounded to well under
+ * a millisecond except the TX FIFO put inside a reply, and on the bench
+ * (2026-09-27) throwing the bypass lever back and forth left core 1 silent for
+ * BOTH consoles until the Pico was replugged. Core 0 watches this and restarts
+ * core 1 rather than leave a race without controllers.
+ */
+static volatile uint32_t g_console_core_heartbeat = 0;
+/** Core 1 restarts since boot. Nonzero means the hang above happened. */
+static volatile uint32_t g_console_core_restarts = 0;
+/** Far past core 1's longest legitimate pass (a 10-byte reply, ~0.4 ms). */
+static constexpr int64_t CONSOLE_CORE_STALL_US = 50'000;
+
+static void check_console_core() {
+    static uint32_t last_seen = 0;
+    static absolute_time_t last_change = get_absolute_time();
+    const uint32_t beat = g_console_core_heartbeat;
+    const absolute_time_t now = get_absolute_time();
+    if (beat != last_seen) {
+        last_seen = beat;
+        last_change = now;
+        return;
+    }
+    if (absolute_time_diff_us(last_change, now) < CONSOLE_CORE_STALL_US) return;
+
+    multicore_reset_core1();
+    g_console_core_restarts++;
+    last_change = now;
+    multicore_launch_core1(console_core_main);
+}
 
 static void core0_loop() {
     sagebox_command_reader_reset(&g_command_reader);
@@ -568,6 +600,7 @@ static void core0_loop() {
         }
 
         poll_front_ports_and_compose(bypassed);
+        check_console_core();
 
         size_t used = 0;
         PollRecord record;
@@ -1161,8 +1194,12 @@ static void console_core_main() {
     // drive it, so it is safe even if we boot bypassed. Park immediately if so.
     bool parked = g_bypassed;
     park_gamecube_console_port(parked);
+    // Also the restart path (see check_console_core): whatever the state
+    // machines were doing when the last core 1 stopped, start them clean.
+    if (g_out_n64.ready) joybus_port_reset(&g_out_n64.port);
 
     while (true) {
+        g_console_core_heartbeat++;
         // Nothing else belongs in this loop. A console's poll waits in the PIO
         // RX FIFO until this core reads it, and every instruction between the
         // command's last bit and the reply is latency the game sees. A held
