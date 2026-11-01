@@ -25,7 +25,16 @@ cc -std=c11 -Wall -Wextra -Werror -O1 \
   "$here/../sagebox_routing.c" \
   "$here/../sagebox_framing.c"
 
+# The USB gamepad report goes through an SDL mapping string nobody here owns, so
+# a swapped axis is not an error anywhere. It is just a game that plays wrong.
+cc -std=c11 -Wall -Wextra -Werror -O1 \
+  -o "$out/gamepad_test" \
+  "$here/gamepad_test.c" \
+  "$here/../sagebox_gamepad.c"
+
 echo "framing:"
 "$out/framing_test"
 echo "routing:"
 "$out/routing_test"
+echo "gamepad:"
+"$out/gamepad_test"

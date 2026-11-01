@@ -258,7 +258,7 @@ static void test_console_link_bits_are_gated_behind_a_version(void) {
     uint8_t out[64];
     sagebox_frame_encode(out, sizeof(out), 1, 1000, SAGEBOX_PORT_CONTROL, body, sizeof(body));
     CHECK(out[SAGEBOX_FRAME_HEADER_BYTES + 5] == 0, "fw major byte moved");
-    CHECK(out[SAGEBOX_FRAME_HEADER_BYTES + 6] == 3, "fw minor byte is %u, wanted 3",
+    CHECK(out[SAGEBOX_FRAME_HEADER_BYTES + 6] == 4, "fw minor byte is %u, wanted 4",
           out[SAGEBOX_FRAME_HEADER_BYTES + 6]);
 }
 

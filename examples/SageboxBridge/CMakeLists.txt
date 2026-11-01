@@ -2,7 +2,9 @@ add_executable(
   SageboxBridge
   main.cpp
   sagebox_framing.c
+  sagebox_gamepad.c
   sagebox_routing.c
+  sagebox_usb.c
   ../../src/joybus.c
   ../../src/GamecubeController.cpp
   ../../src/N64Controller.cpp
@@ -18,6 +20,16 @@ target_link_libraries(SageboxBridge pico_stdlib hardware_pio pico_multicore)
 # backup link that nothing uses yet.
 pico_enable_stdio_usb(SageboxBridge 1)
 pico_enable_stdio_uart(SageboxBridge 0)
+
+# The device is CDC + picotool reset + a HID gamepad, so a computer can use the
+# box as a controller. stdio_usb still runs USB; only its descriptors are ours,
+# in sagebox_usb.c. Deliberately NOT linking tinyusb_device: that sets
+# LIB_TINYUSB_DEVICE, which turns off stdio's TinyUSB init, its background task
+# and both reset paths, all of which this firmware relies on.
+target_compile_definitions(SageboxBridge PRIVATE
+  PICO_STDIO_USB_USE_DEFAULT_DESCRIPTORS=0
+  CFG_TUD_HID=1
+)
 
 # The stream is BINARY. stdio's default CRLF translation would rewrite every
 # 0x0A in a frame — a stick at that position, a button mask, a timestamp byte —

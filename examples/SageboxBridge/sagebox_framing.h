@@ -66,8 +66,8 @@ extern "C" {
  * test can pin it. See the flags enum below for what 0.3.0 specifically means.
  */
 #define SAGEBOX_FW_MAJOR 0u
-#define SAGEBOX_FW_MINOR 3u
-#define SAGEBOX_FW_PATCH 3u
+#define SAGEBOX_FW_MINOR 4u
+#define SAGEBOX_FW_PATCH 1u
 
 /** First firmware whose console-link flags mean anything. */
 #define SAGEBOX_FW_CONSOLE_LINK_MINOR 3u

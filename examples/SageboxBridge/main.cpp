@@ -13,6 +13,11 @@
 // and writes the frames to USB CDC for the Pi's joybus-bridge to relay.
 // Commands — including the routing commands — come back over the same pipe.
 //
+// The same USB device is also a HID gamepad carrying the GameCube front port, so
+// plugged into a computer instead of the Pi the box is a controller for PC ports
+// such as Ship of Harkinian (sagebox_usb.c, sagebox_gamepad.c). The Pico has one
+// USB port, so that replaces the Pi link rather than running beside it.
+//
 // Those frames are RAW: the payload is byte-for-byte what the controller
 // answered, and no interpretation happens here. That is deliberate — a decoding
 // bug in SageRaces is a deploy away from fixed, one in here is a reflash of a
@@ -77,7 +82,9 @@
 #include "joybus.pio.h"
 #include "n64_definitions.h"
 #include "sagebox_framing.h"
+#include "sagebox_gamepad.h"
 #include "sagebox_routing.h"
+#include "sagebox_usb.h"
 
 // ---------------------------------------------------------------------------
 // Wiring
@@ -1314,6 +1321,35 @@ static void console_core_main() {
  */
 static bool front_port_is_powered(uint pin) { return gpio_get(pin) != 0; }
 
+/**
+ * Offer the GameCube front port to a USB host as a gamepad.
+ *
+ * Reads input 0 directly rather than following the routing matrix: the matrix
+ * decides what the console cables carry, and this is not one of them. No
+ * controller answering reads as neutral, so a pulled plug cannot leave a stick
+ * held over on the computer.
+ *
+ * Sends on change only. The host keeps the last report, and a report that does
+ * not fit is retried on the next pass because `last_sent` stays put.
+ */
+static void update_usb_gamepad() {
+    sagebox_gamepad_report_t report;
+    if (g_inputs[PORT_GC].present) {
+        sagebox_gamepad_from_gc(g_inputs[PORT_GC].report, &report);
+    } else {
+        sagebox_gamepad_neutral(&report);
+    }
+
+    static sagebox_gamepad_report_t last_sent;
+    static bool sent_any = false;
+    if (sent_any && memcmp(&report, &last_sent, sizeof(report)) == 0) return;
+
+    if (sagebox_usb_send_gamepad(&report)) {
+        last_sent = report;
+        sent_any = true;
+    }
+}
+
 /** Poll the front ports, frame what they said, and compose the outputs. */
 static void poll_front_ports_and_compose(bool bypassed) {
     if (bypassed) {
@@ -1346,6 +1382,7 @@ static void poll_front_ports_and_compose(bool bypassed) {
     g_n64_present = g_inputs[PORT_N64].present != 0;
 
     compose_outputs();
+    update_usb_gamepad();
 }
 
 int main() {
