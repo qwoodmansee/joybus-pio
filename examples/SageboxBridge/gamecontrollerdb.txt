@@ -1,0 +1,7 @@
+# Names the Sagebox's Port 1 in Ship of Harkinian. Optional: without it Port 1 still
+# works, analog triggers included, and shows the borrowed name "Cyber Gadget GameCube
+# Controller".
+#
+# Copy to ~/Library/Application Support/com.shipofharkinian.soh/gamecontrollerdb.txt
+# Ship looks there before its app bundle, so nothing inside Ship changes.
+03000000260900008888000088020000,Sagebox (Port 1),a:b0,b:b1,dpdown:h0.4,dpleft:h0.8,dpright:h0.2,dpup:h0.1,lefttrigger:a4,leftx:a0,lefty:a1,rightshoulder:b6,righttrigger:a5,rightx:a2,righty:a3~,start:b7,x:b2,y:b3,platform:Mac OS X,

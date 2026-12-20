@@ -220,10 +220,10 @@ static void test_a_resting_trigger_reports_zero(void) {
     CHECK(out.left_trigger == 0, "lt %u", out.left_trigger);
     CHECK(out.right_trigger == 0, "rt %u", out.right_trigger);
 
-    // Worn or third-party triggers rest higher. The same 25% Ship uses for a press.
+    // Worn or third-party triggers rest a little higher.
     rest(gc);
-    gc[6] = 64;
-    gc[7] = 64;
+    gc[6] = 40;
+    gc[7] = 40;
     out = convert(gc);
     CHECK(out.left_trigger == 0, "lt %u", out.left_trigger);
     CHECK(out.right_trigger == 0, "rt %u", out.right_trigger);
@@ -232,7 +232,7 @@ static void test_a_resting_trigger_reports_zero(void) {
 static void test_trigger_travel_past_rest_is_rescaled_to_the_whole_range(void) {
     uint8_t gc[8];
     rest(gc);
-    gc[6] = 65;
+    gc[6] = 41;
     gc[7] = 255;
     sagebox_gamepad_report_t out = convert(gc);
     CHECK(out.left_trigger > 0 && out.left_trigger < 5, "lt %u", out.left_trigger);
@@ -241,7 +241,7 @@ static void test_trigger_travel_past_rest_is_rescaled_to_the_whole_range(void) {
 
     // Halfway through the live range is about halfway on the axis, and rising.
     rest(gc);
-    gc[6] = 160;
+    gc[6] = 147;
     gc[7] = 200;
     out = convert(gc);
     CHECK(out.left_trigger > 118 && out.left_trigger < 138, "lt %u", out.left_trigger);
@@ -269,7 +269,103 @@ static void test_a_trigger_click_is_full_travel(void) {
     CHECK(out.buttons == (1u << 5), "R 0x%02x", out.buttons);
 }
 
+// --- N64 ---------------------------------------------------------------------
+
+// Byte 0: A B Z Start Up Down Left Right.  Byte 1: 0 0 L R C-Up C-Down C-Left C-Right.
+#define N0_DR 0x01u
+#define N0_DL 0x02u
+#define N0_DD 0x04u
+#define N0_DU 0x08u
+#define N0_START 0x10u
+#define N0_Z 0x20u
+#define N0_B 0x40u
+#define N0_A 0x80u
+#define N1_CR 0x01u
+#define N1_CL 0x02u
+#define N1_CD 0x04u
+#define N1_CU 0x08u
+#define N1_R 0x10u
+#define N1_L 0x20u
+
+static sagebox_gamepad_report_t convert_n64(uint8_t b0, uint8_t b1, int8_t x, int8_t y) {
+    const uint8_t n64[4] = {b0, b1, (uint8_t)x, (uint8_t)y};
+    sagebox_gamepad_report_t out;
+    memset(&out, 0xEE, sizeof(out));
+    sagebox_gamepad_from_n64(n64, &out);
+    return out;
+}
+
+static void test_a_resting_n64_controller_equals_neutral(void) {
+    const sagebox_gamepad_report_t out = convert_n64(0, 0, 0, 0);
+    sagebox_gamepad_report_t neutral;
+    sagebox_gamepad_neutral(&neutral);
+    CHECK(memcmp(&out, &neutral, sizeof(out)) == 0, "resting N64 pad is not neutral");
+}
+
+/**
+ * Z is the one that matters. Ship's default Z is the LEFT TRIGGER, so an N64 Z
+ * sent to the GameCube Z slot (the right shoulder) would do nothing at all.
+ */
+static void test_n64_z_and_r_arrive_as_the_triggers_ship_binds(void) {
+    sagebox_gamepad_report_t out = convert_n64(N0_Z, 0, 0, 0);
+    CHECK(out.left_trigger == 255, "Z lt %u", out.left_trigger);
+    CHECK(out.right_trigger == 0, "Z rt %u", out.right_trigger);
+
+    out = convert_n64(0, N1_R, 0, 0);
+    CHECK(out.right_trigger == 255, "R rt %u", out.right_trigger);
+    CHECK(out.left_trigger == 0, "R lt %u", out.left_trigger);
+}
+
+static void test_n64_buttons_land_in_the_slots_sdl_reads_them_from(void) {
+    CHECK(convert_n64(N0_A, 0, 0, 0).buttons == (1u << 0), "A");
+    CHECK(convert_n64(N0_B, 0, 0, 0).buttons == (1u << 1), "B");
+    CHECK(convert_n64(N0_START, 0, 0, 0).buttons == (1u << 7), "Start");
+    // N64 L has no Ship default. The free shoulder slot keeps it bindable.
+    CHECK(convert_n64(0, N1_L, 0, 0).buttons == (1u << 6), "L");
+}
+
+static void test_n64_dpad_becomes_a_hat(void) {
+    CHECK(convert_n64(N0_DU, 0, 0, 0).hat == 0, "up");
+    CHECK(convert_n64(N0_DU | N0_DR, 0, 0, 0).hat == 1, "up-right");
+    CHECK(convert_n64(N0_DR, 0, 0, 0).hat == 2, "right");
+    CHECK(convert_n64(N0_DD, 0, 0, 0).hat == 4, "down");
+    CHECK(convert_n64(N0_DL, 0, 0, 0).hat == 6, "left");
+    CHECK(convert_n64(N0_DL | N0_DR, 0, 0, 0).hat == SAGEBOX_GAMEPAD_HAT_NONE, "opposed");
+}
+
+static void test_n64_c_buttons_drive_the_right_stick(void) {
+    CHECK(convert_n64(0, N1_CR, 0, 0).right_x == 255, "C-right");
+    CHECK(convert_n64(0, N1_CL, 0, 0).right_x == 0, "C-left");
+    // Up is HIGH on this axis, the same as the GameCube C-stick.
+    CHECK(convert_n64(0, N1_CU, 0, 0).right_y == 255, "C-up");
+    CHECK(convert_n64(0, N1_CD, 0, 0).right_y == 0, "C-down");
+    CHECK(convert_n64(0, N1_CR | N1_CL, 0, 0).right_x == 128, "opposed stays centred");
+    CHECK(convert_n64(0, N1_CU | N1_CD, 0, 0).right_y == 128, "opposed stays centred");
+}
+
+/** Signed on the wire, and a good N64 stick stops around 80 from centre. */
+static void test_n64_stick_direction_and_full_tilt(void) {
+    sagebox_gamepad_report_t out = convert_n64(0, 0, 80, 80);
+    CHECK(out.left_x >= 250, "right %u", out.left_x);
+    CHECK(out.left_y <= 5, "up is low %u", out.left_y);
+
+    out = convert_n64(0, 0, -80, -80);
+    CHECK(out.left_x <= 5, "left %u", out.left_x);
+    CHECK(out.left_y >= 250, "down is high %u", out.left_y);
+
+    // A stick past the usual range clamps rather than wraps.
+    out = convert_n64(0, 0, 127, -128);
+    CHECK(out.left_x == 255, "clamp %u", out.left_x);
+    CHECK(out.left_y == 255, "clamp %u", out.left_y);
+}
+
 int main(void) {
+    test_a_resting_n64_controller_equals_neutral();
+    test_n64_z_and_r_arrive_as_the_triggers_ship_binds();
+    test_n64_buttons_land_in_the_slots_sdl_reads_them_from();
+    test_n64_dpad_becomes_a_hat();
+    test_n64_c_buttons_drive_the_right_stick();
+    test_n64_stick_direction_and_full_tilt();
     test_report_is_exactly_the_bytes_the_descriptor_declares();
     test_neutral_is_centred_with_nothing_held();
     test_a_resting_controller_equals_neutral();

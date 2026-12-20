@@ -11,9 +11,11 @@
 //     dpup:h0.1,dpright:h0.2,dpdown:h0.4,dpleft:h0.8,
 //     leftx:a0,lefty:a1,rightx:a2,righty:a3~,lefttrigger:a4,righttrigger:a5
 //
-// That string is SDL's own route. On macOS 14.4 Apple's GameController framework
-// gets there first and SDL reads the device through it, so the digital inputs and
-// sticks arrive as above but the triggers arrive as on/off buttons.
+// SDL's macOS driver numbers axes by HID usage (X, Y, Z, Rx, Ry, Rz = a0..a5) and
+// buttons by button number. That is Port 1's route, and why its triggers are
+// analog. Port 2 goes through Apple's GameController framework, whose inputs have
+// the same shape but whose triggers are on/off, which suits an N64 pad. The HID
+// usages in sagebox_usb.c decide which pad goes which way.
 //
 // A wrong slot is not an error anywhere: it just plays as "up is down". That is
 // what test/gamepad_test.c pins.
@@ -52,6 +54,9 @@ void sagebox_gamepad_neutral(sagebox_gamepad_report_t *out);
 
 /** Convert one raw 8-byte GameCube poll reply. `gc` must point at all 8 bytes. */
 void sagebox_gamepad_from_gc(const uint8_t *gc, sagebox_gamepad_report_t *out);
+
+/** Convert one raw 4-byte N64 poll reply. `n64` must point at all 4 bytes. */
+void sagebox_gamepad_from_n64(const uint8_t *n64, sagebox_gamepad_report_t *out);
 
 #ifdef __cplusplus
 }

@@ -21,14 +21,14 @@ target_link_libraries(SageboxBridge pico_stdlib hardware_pio pico_multicore)
 pico_enable_stdio_usb(SageboxBridge 1)
 pico_enable_stdio_uart(SageboxBridge 0)
 
-# The device is CDC + picotool reset + a HID gamepad, so a computer can use the
-# box as a controller. stdio_usb still runs USB; only its descriptors are ours,
+# The device is CDC + picotool reset + one HID gamepad per front port, so a
+# computer can use the box as a controller. stdio_usb still runs USB; only its descriptors are ours,
 # in sagebox_usb.c. Deliberately NOT linking tinyusb_device: that sets
 # LIB_TINYUSB_DEVICE, which turns off stdio's TinyUSB init, its background task
 # and both reset paths, all of which this firmware relies on.
 target_compile_definitions(SageboxBridge PRIVATE
   PICO_STDIO_USB_USE_DEFAULT_DESCRIPTORS=0
-  CFG_TUD_HID=1
+  CFG_TUD_HID=2
 )
 
 # The stream is BINARY. stdio's default CRLF translation would rewrite every
