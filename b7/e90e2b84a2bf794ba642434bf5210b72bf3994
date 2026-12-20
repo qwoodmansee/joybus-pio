@@ -1,0 +1,37 @@
+examples/SageboxBridge/CMakeLists.txt
+  s_8b142b848df166::t_b30ce3192c31da 24-25,31
+examples/SageboxBridge/gamecontrollerdb.txt
+  s_8b142b848df166::t_d0fde21c6b0bc5 1-7
+examples/SageboxBridge/main.cpp
+  s_8b142b848df166::t_07e002b5840442 16-19,1325,1327-1328,1335-1349,1351,1353-1356,1392
+examples/SageboxBridge/sagebox_framing.h
+  s_8b142b848df166::t_09486be4ad7993 69-70
+examples/SageboxBridge/sagebox_gamepad.c
+  s_8b142b848df166::t_000ae8bc875038 6-7,60-63,65,74,108-109,122-165
+examples/SageboxBridge/sagebox_gamepad.h
+  s_8b142b848df166::t_1a878b7c253039 14-18,58-60
+examples/SageboxBridge/sagebox_usb.c
+  s_8b142b848df166::t_5fecbd21a07f51 1,35-36,45-47,54-55,71-72,81-98,100-146,150,160-165,192-193,199-201,204-205,242,248
+examples/SageboxBridge/sagebox_usb.h
+  s_8b142b848df166::t_5c75745c267ae7 1,7,15-17,19-21,23
+examples/SageboxBridge/test/framing_test.c
+  s_8b142b848df166::t_a8ecf9e7d9f4a0 261
+examples/SageboxBridge/test/gamepad_test.c
+  s_8b142b848df166::t_8ad344759de9af 223,225-226,235,244,272-361,363-368
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "b7e90e2b84a2bf794ba642434bf5210b72bf3994",
+  "prompts": {},
+  "sessions": {
+    "s_8b142b848df166": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "a81017be-0b44-471d-9d4d-c0014aa70d78",
+        "model": "unknown"
+      },
+      "human_author": "qwoodmansee <github@qwoodmansee.xyz>"
+    }
+  }
+}
